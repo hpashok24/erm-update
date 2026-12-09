@@ -23,6 +23,7 @@ jobs:
   # The legs that lose the race to create the system must reuse it, not fail.
   parallel-creates:
     runs-on: ubuntu-latest
+    environment: dev
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +45,7 @@ jobs:
     needs: parallel-creates
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    environment: dev
     env:
       RUN: ${{ github.run_id }}
       META: '{"Environment": "${{ inputs.environment }}", "Business Unit": "${{ inputs.business_unit }}", "Resource ID": "APM-E2E-${{ github.run_id }}"}'
