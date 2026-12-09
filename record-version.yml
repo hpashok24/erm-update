@@ -1,0 +1,61 @@
+name: Record version in ERM (DEV)
+
+# Try the action from this repo by hand: Actions > Record version in ERM (DEV) > Run workflow.
+# Needs the repository secrets ERM_TOKEN and ERM_URL.
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: "System name or code in ERM"
+        required: true
+        default: "Payments Gateway"
+      instance:
+        description: "Instance name in ERM"
+        required: true
+        default: "PAYGW DEV"
+      version:
+        description: "Version deployed"
+        required: true
+        default: "1.0.0"
+      autocreate:
+        description: "Create the system/instance if missing"
+        type: boolean
+        default: true
+      erm_environment:
+        description: "ERM environment (name or code) used when creating the instance"
+        required: true
+        default: "DEV"
+      business_unit:
+        description: "ERM business unit used when creating a new system"
+        required: true
+        default: "Payments"
+
+permissions:
+  contents: read
+
+jobs:
+  record-version:
+    runs-on: ubuntu-latest
+    environment: dev            # GitHub environment (created on the first run)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the version in ERM
+        id: erm
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: ${{ inputs.system }}
+          instance: ${{ inputs.instance }}
+          version: ${{ inputs.version }}
+          autocreate: ${{ inputs.autocreate }}
+          metadata: '{"Environment": "${{ inputs.erm_environment }}", "Business Unit": "${{ inputs.business_unit }}"}'
+
+      - name: Show what happened
+        run: |
+          echo "Created:          ${{ steps.erm.outputs.created }}"
+          echo "Changed:          ${{ steps.erm.outputs.changed }}"
+          echo "Previous version: ${{ steps.erm.outputs.previous-version }}"
+          echo "Instance id:      ${{ steps.erm.outputs.instance-id }}"

@@ -1,0 +1,48 @@
+# Example for an application repository: copy to .github/workflows/deploy.yml there.
+# Records the deployed version in ERM after the deploy job succeeds.
+# Needs the repository secrets ERM_TOKEN and ERM_URL in that repository.
+name: Deploy
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./deploy.sh          # your deployment
+
+  record-in-erm:
+    needs: deploy                 # only record a version that really went out
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - name: Record the version in ERM
+        uses: hpashok24/enov8-erm-update-version@main
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "Payments Gateway"
+          instance: "PAYGW DEV"
+          version: ${{ github.ref_name }}
+          autocreate: true
+          metadata: |
+            {
+              "Environment": "DEV",
+              "Business Unit": "Payments"
+            }
+
+      - name: Record the microservice version too
+        uses: hpashok24/enov8-erm-update-version@main
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          resourceType: MicroService
+          system: "Payments Gateway"
+          instance: "PAYGW DEV"
+          microservice: "payment-orchestrator"
+          version: ${{ github.ref_name }}
+          autocreate: true

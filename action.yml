@@ -1,0 +1,76 @@
+name: 'Enov8 ERM - Deployment Version Update'
+description: 'Record the version deployed to an instance (or a microservice in an instance) in Enov8 Environment & Release Manager, creating the records if needed'
+author: 'Enov8 Ltd'
+
+branding:
+  icon: 'layers'
+  color: 'green'
+
+inputs:
+  erm_url:
+    description: 'Address of your ERM, including any path (example: https://dashboard.enov8.com/erm). Without /api. Use https://; http:// is accepted only for trusted internal networks.'
+    required: true
+
+  token:
+    description: 'ERM API token. Use a service account token (Admin > API access > Service accounts) with the Environment Manager role. Keep it in a secret.'
+    required: true
+
+  resourceType:
+    description: 'Instance | MicroService. "Environment Instance" and "System Instance" are accepted as Instance.'
+    required: false
+    default: 'Instance'
+
+  system:
+    description: 'Name or code of the system (application) the instance belongs to, as in ERM.'
+    required: true
+
+  instance:
+    description: 'Exact name of the instance (one deployed copy of the system), as in ERM.'
+    required: true
+
+  microservice:
+    description: 'Name of the microservice. Required when resourceType is MicroService.'
+    required: false
+
+  version:
+    description: 'The version that was deployed.'
+    required: true
+
+  notes:
+    description: 'Note saved with the version. Defaults to the repository, workflow run, commit and actor.'
+    required: false
+
+  autocreate:
+    description: 'When true, create the system, instance, microservice and its deployment in the instance if they do not exist yet (using metadata). When false (default), a record that is not found is an error.'
+    required: false
+    default: 'false'
+
+  metadata:
+    description: 'JSON used only when autocreate creates something. Keys: "Environment" (name or code; needed to create an instance), "Business Unit" (name; needed to create a system when there is more than one), "Code", "Criticality" (low | medium | high | critical), "Lifecycle", "Owner Groups" (list of group names), "Resource ID" (saved in the system''s resourceId tag), "URL" (instance), "Technology" and "Repo URL" (microservice), "Image" and "Replicas" (deployment), "Tags" (object, added to every record created). Example: {"Environment": "SIT2", "Business Unit": "Payments"}'
+    required: false
+    default: '{}'
+
+  insecure_skip_tls_verify:
+    description: 'Set to true to skip TLS certificate checks. Only for on-prem ERM with a self-signed certificate.'
+    required: false
+    default: 'false'
+
+outputs:
+  created:
+    description: '"true" if this run created the target (the instance, or the microservice deployment), "false" otherwise.'
+  resource-id:
+    description: 'ERM id of the target: the instance, or the microservice deployment.'
+  instance-id:
+    description: 'ERM id of the instance.'
+  system-id:
+    description: 'ERM id of the system.'
+  previous-version:
+    description: 'The version held before this run. Empty if the target was just created or had none.'
+  changed:
+    description: '"true" if a new version was recorded, "false" if it already held that version.'
+  result:
+    description: 'Raw JSON answer of ERM to the version record.'
+
+runs:
+  using: 'node24'
+  main: 'index.js'

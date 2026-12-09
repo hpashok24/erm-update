@@ -1,0 +1,261 @@
+name: E2E Test Suite (live ERM)
+
+# Runs this repo's action (uses: ./) against a real ERM. Started by hand only: it creates records,
+# named E2E-<run id>, in the environment and business unit you choose.
+#
+# Needs two repository secrets: ERM_TOKEN (service account token, Environment Manager role) and ERM_URL
+# (for example https://dashboard.enov8.com/erm).
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Existing ERM environment (name or code) to create test instances in'
+        required: true
+      business_unit:
+        description: 'Existing business unit for the test systems'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # TC-7.1: three legs at once, each creating an instance on the same new system.
+  # The legs that lose the race to create the system must reuse it, not fail.
+  parallel-creates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [A, B, C]
+    steps:
+      - uses: actions/checkout@v4
+      - name: "TC-7.1 leg ${{ matrix.leg }}: create an instance on a system shared by all legs (expect success)"
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Par-${{ github.run_id }}"
+          instance: "E2E-Par-${{ matrix.leg }}-${{ github.run_id }}"
+          version: "1.0.0"
+          autocreate: true
+          metadata: '{"Environment": "${{ inputs.environment }}", "Business Unit": "${{ inputs.business_unit }}"}'
+
+  e2e-tests:
+    needs: parallel-creates
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    env:
+      RUN: ${{ github.run_id }}
+      META: '{"Environment": "${{ inputs.environment }}", "Business Unit": "${{ inputs.business_unit }}", "Resource ID": "APM-E2E-${{ github.run_id }}"}'
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------- Instance ----------
+      - name: "TC-1.3: Create an instance with its system (expect success)"
+        id: tc1_3
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-Sys-${{ env.RUN }} SIT"
+          version: "1.0.0"
+          autocreate: true
+          metadata: ${{ env.META }}
+
+      - name: "TC-1.1: Update the instance just created (expect success)"
+        id: tc1_1
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-Sys-${{ env.RUN }} SIT"
+          version: "1.0.1"
+
+      - name: "TC-6.4: Same version again - no-op must still succeed (expect success)"
+        id: tc6_4
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-Sys-${{ env.RUN }} SIT"
+          version: "1.0.1"
+
+      - name: "TC-1.2: Second instance on the now-existing system (expect success)"
+        id: tc1_2
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-Sys-${{ env.RUN }} SIT-B"
+          version: "1.0.0"
+          autocreate: true
+          metadata: ${{ env.META }}
+
+      # ---------- MicroService ----------
+      - name: "TC-2.3: Microservice with full cascade (expect success)"
+        id: tc2_3
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          resourceType: MicroService
+          system: "E2E-MicroSys-${{ env.RUN }}"
+          instance: "E2E-MicroSys-${{ env.RUN }} SIT"
+          microservice: "e2e-api-${{ env.RUN }}"
+          version: "1.0.0"
+          autocreate: true
+          metadata: ${{ env.META }}
+
+      - name: "TC-2.1: Update the microservice just created (expect success)"
+        id: tc2_1
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          resourceType: MicroService
+          system: "E2E-MicroSys-${{ env.RUN }}"
+          instance: "E2E-MicroSys-${{ env.RUN }} SIT"
+          microservice: "e2e-api-${{ env.RUN }}"
+          version: "1.0.1"
+
+      # ---------- Negative / validation ----------
+      - name: "TC-4.1: autocreate false never creates (expect FAILURE)"
+        id: tc4_1
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-NeverCreated-${{ env.RUN }}"
+          version: "1.0.0"
+          metadata: ${{ env.META }}
+
+      - name: "TC-4.2: Invalid resourceType rejected (expect FAILURE)"
+        id: tc4_2
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          resourceType: "Server"
+          system: "Anything"
+          instance: "Anything"
+          version: "1.0.0"
+
+      - name: "TC-4.3: MicroService without microservice rejected (expect FAILURE)"
+        id: tc4_3
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: ${{ secrets.ERM_TOKEN }}
+          resourceType: MicroService
+          system: "Anything"
+          instance: "Anything"
+          version: "1.0.0"
+
+      - name: "TC-4.4: Wrong token rejected (expect FAILURE)"
+        id: tc4_4
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: ${{ secrets.ERM_URL }}
+          token: "erm_not-a-real-token"
+          system: "E2E-Sys-${{ env.RUN }}"
+          instance: "E2E-Sys-${{ env.RUN }} SIT"
+          version: "9.9.9"
+
+      - name: "TC-8.2: Unsupported URL scheme (ftp://) rejected before any request (expect FAILURE)"
+        id: tc8_2
+        continue-on-error: true
+        uses: ./
+        with:
+          erm_url: "ftp://example.invalid/erm"
+          token: ${{ secrets.ERM_TOKEN }}
+          system: "Anything"
+          instance: "Anything"
+          version: "1.0.0"
+
+      # ---------- Summary ----------
+      - name: Summarize results
+        if: always()
+        env:
+          PAR_RESULT: ${{ needs.parallel-creates.result }}
+          OUT_tc1_3_created: ${{ steps.tc1_3.outputs.created }}
+          OUT_tc1_3_id: ${{ steps.tc1_3.outputs.resource-id }}
+          OUT_tc1_3_prev: ${{ steps.tc1_3.outputs.previous-version }}
+          OUT_tc1_1_created: ${{ steps.tc1_1.outputs.created }}
+          OUT_tc1_1_id: ${{ steps.tc1_1.outputs.resource-id }}
+          OUT_tc1_1_prev: ${{ steps.tc1_1.outputs.previous-version }}
+          OUT_tc6_4_changed: ${{ steps.tc6_4.outputs.changed }}
+          OUT_tc6_4_id: ${{ steps.tc6_4.outputs.resource-id }}
+          OUT_tc2_1_prev: ${{ steps.tc2_1.outputs.previous-version }}
+          STEP_OUTCOME_tc1_3: ${{ steps.tc1_3.outcome }}
+          STEP_OUTCOME_tc1_1: ${{ steps.tc1_1.outcome }}
+          STEP_OUTCOME_tc6_4: ${{ steps.tc6_4.outcome }}
+          STEP_OUTCOME_tc1_2: ${{ steps.tc1_2.outcome }}
+          STEP_OUTCOME_tc2_3: ${{ steps.tc2_3.outcome }}
+          STEP_OUTCOME_tc2_1: ${{ steps.tc2_1.outcome }}
+          STEP_OUTCOME_tc4_1: ${{ steps.tc4_1.outcome }}
+          STEP_OUTCOME_tc4_2: ${{ steps.tc4_2.outcome }}
+          STEP_OUTCOME_tc4_3: ${{ steps.tc4_3.outcome }}
+          STEP_OUTCOME_tc4_4: ${{ steps.tc4_4.outcome }}
+          STEP_OUTCOME_tc8_2: ${{ steps.tc8_2.outcome }}
+        run: |
+          declare -A EXPECT=(
+            [tc1_3]=success [tc1_1]=success [tc6_4]=success [tc1_2]=success
+            [tc2_3]=success [tc2_1]=success
+            [tc4_1]=failure [tc4_2]=failure [tc4_3]=failure [tc4_4]=failure [tc8_2]=failure
+          )
+          declare -A LABEL=(
+            [tc1_3]="TC-1.3 Create instance + system"
+            [tc1_1]="TC-1.1 Update instance"
+            [tc6_4]="TC-6.4 Same-version rerun succeeds (no-op)"
+            [tc1_2]="TC-1.2 Second instance, system exists"
+            [tc2_3]="TC-2.3 Microservice, full cascade"
+            [tc2_1]="TC-2.1 Update microservice"
+            [tc4_1]="TC-4.1 autocreate false never creates"
+            [tc4_2]="TC-4.2 Invalid resourceType rejected"
+            [tc4_3]="TC-4.3 MicroService without microservice rejected"
+            [tc4_4]="TC-4.4 Wrong token rejected"
+            [tc8_2]="TC-8.2 ftp:// URL rejected"
+          )
+          overall=0
+          check() {
+            if [ "$3" = "$2" ]; then mark="✅ PASS"; else mark="❌ FAIL"; overall=1; fi
+            echo "| $1 | $2 | ${3:-(empty)} | ${mark} |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          {
+            echo "## E2E results (run ${{ github.run_id }})"
+            echo ""
+            echo "| Test case | Expected | Actual | Result |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for id in tc1_3 tc1_1 tc6_4 tc1_2 tc2_3 tc2_1 tc4_1 tc4_2 tc4_3 tc4_4 tc8_2; do
+            v="STEP_OUTCOME_${id}"; check "${LABEL[$id]}" "${EXPECT[$id]}" "${!v}"
+          done
+          check "TC-6.1 created=true after a create" true "$OUT_tc1_3_created"
+          check "TC-6.3 created=false after an update" false "$OUT_tc1_1_created"
+          check "TC-6.5 changed=false on the no-op rerun" false "$OUT_tc6_4_changed"
+          same=differs
+          if [ -n "$OUT_tc1_3_id" ] && [ "$OUT_tc1_3_id" = "$OUT_tc1_1_id" ] && [ "$OUT_tc1_3_id" = "$OUT_tc6_4_id" ]; then same=same; fi
+          check "TC-6.6 resource-id the same across create, update and no-op" same "$same"
+          check "TC-6.7 previous-version empty after a create" "(none)" "${OUT_tc1_3_prev:-(none)}"
+          check "TC-6.8 previous-version is the old version after an update" 1.0.0 "$OUT_tc1_1_prev"
+          check "TC-6.9 microservice previous-version after an update" 1.0.0 "$OUT_tc2_1_prev"
+          check "TC-7.1 Parallel legs sharing one new system all succeed" success "$PAR_RESULT"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$overall" -eq 0 ]; then echo "**All test cases matched.**" >> "$GITHUB_STEP_SUMMARY"
+          else echo "**One or more test cases did NOT match - see the table.**" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $overall
