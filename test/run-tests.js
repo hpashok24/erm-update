@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { createMock } = require('./mock-erm');
 
-const ACTION = path.join(__dirname, '..', 'index.js');
+const ACTION = path.join(__dirname, '..', 'dist', 'index.js');
 let base;
 
 function runAction(inputs) {
